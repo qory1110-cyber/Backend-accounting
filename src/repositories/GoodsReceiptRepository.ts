@@ -1,8 +1,16 @@
-import { and, desc, eq, getTableColumns, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import db from '../db/index.js';
-import { goodsReceipts, goodsReceiptLines, contacts, purchaseOrders, purchaseInvoices } from '../db/schema.js';
+import {
+  goodsReceipts,
+  goodsReceiptLines,
+  contacts,
+  purchaseOrders,
+  purchaseInvoices,
+  inventoryItems,
+  inventoryLocations,
+} from '../db/schema.js';
 
-type LineInput = { description: string; qty: number };
+type LineInput = { inventoryItemId?: string; description?: string; qty: number };
 
 // Supplier harus is_supplier, aktif, dan milik bisnis ini.
 async function isValidSupplier(businessId: string, supplierId: string) {
@@ -19,6 +27,47 @@ async function isValidSupplier(businessId: string, supplierId: string) {
     )
     .limit(1);
   return !!row;
+}
+
+// Lokasi harus milik bisnis ini.
+async function isValidLocation(businessId: string, locationId: string) {
+  const [row] = await db
+    .select({ id: inventoryLocations.id })
+    .from(inventoryLocations)
+    .where(and(eq(inventoryLocations.id, locationId), eq(inventoryLocations.businessId, businessId)))
+    .limit(1);
+  return !!row;
+}
+
+async function getDefaultLocationId(businessId: string) {
+  const [row] = await db
+    .select({ id: inventoryLocations.id })
+    .from(inventoryLocations)
+    .where(and(eq(inventoryLocations.businessId, businessId), eq(inventoryLocations.isDefault, true)))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+// Semua barang di baris harus milik bisnis ini. Deskripsi kosong diisi nama barang.
+async function resolveLines(businessId: string, lines: LineInput[]) {
+  const itemIds = [...new Set(lines.map((l) => l.inventoryItemId).filter((v): v is string => !!v))];
+  const names = new Map<string, string>();
+
+  if (itemIds.length > 0) {
+    const rows = await db
+      .select({ id: inventoryItems.id, name: inventoryItems.name })
+      .from(inventoryItems)
+      .where(and(eq(inventoryItems.businessId, businessId), inArray(inventoryItems.id, itemIds)));
+    for (const r of rows) names.set(r.id, r.name);
+    if (names.size !== itemIds.length) return { rows: null, error: 'INVALID_ITEM' as const };
+  }
+
+  const rows = lines.map((l) => ({
+    inventoryItemId: l.inventoryItemId ?? null,
+    description: l.description?.trim() || (l.inventoryItemId ? names.get(l.inventoryItemId)! : ''),
+    qty: l.qty.toString(),
+  }));
+  return { rows, error: null };
 }
 
 // Order number / Invoice number harus ada di bisnis ini dan milik supplier yang sama.
@@ -53,10 +102,13 @@ async function attachComputedFields(receipt: typeof goodsReceipts.$inferSelect) 
   const lines = await db
     .select({
       id: goodsReceiptLines.id,
+      inventoryItemId: goodsReceiptLines.inventoryItemId,
+      itemName: inventoryItems.name,
       description: goodsReceiptLines.description,
       qty: goodsReceiptLines.qty,
     })
     .from(goodsReceiptLines)
+    .leftJoin(inventoryItems, eq(goodsReceiptLines.inventoryItemId, inventoryItems.id))
     .where(eq(goodsReceiptLines.goodsReceiptId, receipt.id))
     .orderBy(goodsReceiptLines.lineNo);
 
@@ -64,6 +116,12 @@ async function attachComputedFields(receipt: typeof goodsReceipts.$inferSelect) 
     .select({ name: contacts.name })
     .from(contacts)
     .where(eq(contacts.id, receipt.supplierId))
+    .limit(1);
+
+  const [location] = await db
+    .select({ name: inventoryLocations.name })
+    .from(inventoryLocations)
+    .where(eq(inventoryLocations.id, receipt.inventoryLocationId))
     .limit(1);
 
   let purchaseOrderReference: string | null = null;
@@ -91,6 +149,7 @@ async function attachComputedFields(receipt: typeof goodsReceipts.$inferSelect) 
   return {
     ...receipt,
     supplierName: supplier?.name ?? '',
+    inventoryLocationName: location?.name ?? '',
     purchaseOrderReference,
     purchaseInvoiceReference,
     totalQty,
@@ -146,6 +205,7 @@ export async function createGoodsReceipt(
   data: {
     supplierId: string;
     receiptDate: string;
+    inventoryLocationId?: string;
     reference?: string;
     purchaseOrderId?: string;
     purchaseInvoiceId?: string;
@@ -153,7 +213,7 @@ export async function createGoodsReceipt(
     lines: LineInput[];
   },
 ) {
-  const { lines, ...header } = data;
+  const { lines, inventoryLocationId, ...header } = data;
 
   if (!(await isValidSupplier(businessId, header.supplierId))) {
     return { result: null, error: 'INVALID_SUPPLIER' as const };
@@ -161,18 +221,28 @@ export async function createGoodsReceipt(
   const refError = await checkRefs(businessId, header.supplierId, header.purchaseOrderId, header.purchaseInvoiceId);
   if (refError) return { result: null, error: refError };
 
+  // Lokasi kosong = lokasi bawaan bisnis.
+  const locationId = inventoryLocationId ?? (await getDefaultLocationId(businessId));
+  if (!locationId || !(await isValidLocation(businessId, locationId))) {
+    return { result: null, error: 'INVALID_LOCATION' as const };
+  }
+
+  const resolved = await resolveLines(businessId, lines);
+  if (resolved.error) return { result: null, error: resolved.error };
+
   const id = await db.transaction(async (tx) => {
     const [receipt] = await tx
       .insert(goodsReceipts)
-      .values({ businessId, ...header } as typeof goodsReceipts.$inferInsert)
+      .values({ businessId, inventoryLocationId: locationId, ...header } as typeof goodsReceipts.$inferInsert)
       .returning();
 
     await tx.insert(goodsReceiptLines).values(
-      lines.map((l, i) => ({
+      resolved.rows.map((l, i) => ({
         goodsReceiptId: receipt.id,
         lineNo: i,
+        inventoryItemId: l.inventoryItemId,
         description: l.description,
-        qty: l.qty.toString(),
+        qty: l.qty,
       })),
     );
     return receipt.id;
@@ -187,6 +257,7 @@ export async function updateGoodsReceipt(
   data: Partial<{
     supplierId: string;
     receiptDate: string;
+    inventoryLocationId: string;
     reference: string | null;
     purchaseOrderId: string | null;
     purchaseInvoiceId: string | null;
@@ -207,6 +278,10 @@ export async function updateGoodsReceipt(
     return { result: null, error: 'INVALID_SUPPLIER' as const };
   }
 
+  if (header.inventoryLocationId && !(await isValidLocation(businessId, header.inventoryLocationId))) {
+    return { result: null, error: 'INVALID_LOCATION' as const };
+  }
+
   // Bila supplier/order/faktur disentuh, validasi ulang pasangannya dengan nilai tersimpan untuk yang tidak dikirim.
   if (
     header.supplierId !== undefined ||
@@ -222,18 +297,26 @@ export async function updateGoodsReceipt(
     if (refError) return { result: null, error: refError };
   }
 
+  let resolvedRows: Awaited<ReturnType<typeof resolveLines>>['rows'] = null;
+  if (lines) {
+    const resolved = await resolveLines(businessId, lines);
+    if (resolved.error) return { result: null, error: resolved.error };
+    resolvedRows = resolved.rows;
+  }
+
   await db.transaction(async (tx) => {
     if (Object.keys(header).length > 0) {
       await tx.update(goodsReceipts).set(header).where(eq(goodsReceipts.id, goodsReceiptId));
     }
-    if (lines) {
+    if (resolvedRows) {
       await tx.delete(goodsReceiptLines).where(eq(goodsReceiptLines.goodsReceiptId, goodsReceiptId));
       await tx.insert(goodsReceiptLines).values(
-        lines.map((l, i) => ({
+        resolvedRows.map((l, i) => ({
           goodsReceiptId,
           lineNo: i,
+          inventoryItemId: l.inventoryItemId,
           description: l.description,
-          qty: l.qty.toString(),
+          qty: l.qty,
         })),
       );
     }

@@ -43,6 +43,8 @@ import { journalEntryRoutesPlugin } from './plugins/JournalEntryRoutes.js';
 import { expenseClaimPayerRoutesPlugin } from './plugins/ExpenseClaimPayerRoutes.js';
 import { expenseClaimRoutesPlugin } from './plugins/ExpenseClaimRoutes.js';
 import { projectRoutesPlugin } from './plugins/ProjectRoutes.js';
+import { inventoryLocationRoutesPlugin } from './plugins/InventoryLocationRoutes.js';
+import { inventoryItemRoutesPlugin } from './plugins/InventoryItemRoutes.js';
 
 
 async function main() {
@@ -148,6 +150,8 @@ async function main() {
       instance.register(expenseClaimPayerRoutesPlugin, { prefix: '/businesses' });
       instance.register(expenseClaimRoutesPlugin, { prefix: '/businesses' });
       instance.register(projectRoutesPlugin, { prefix: '/businesses' });
+      instance.register(inventoryLocationRoutesPlugin, { prefix: '/businesses' });
+      instance.register(inventoryItemRoutesPlugin, { prefix: '/businesses' });
     },
     { prefix: '/api/v1' },
   );

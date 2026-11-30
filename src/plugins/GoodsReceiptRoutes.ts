@@ -26,6 +26,8 @@ const ERROR_MESSAGES = {
   ORDER_SUPPLIER_MISMATCH: 'Purchase Order bukan milik pemasok yang dipilih',
   INVALID_INVOICE: 'Purchase Invoice tidak ditemukan di bisnis ini',
   INVOICE_SUPPLIER_MISMATCH: 'Purchase Invoice bukan milik pemasok yang dipilih',
+  INVALID_LOCATION: 'Lokasi persediaan tidak ditemukan di bisnis ini',
+  INVALID_ITEM: 'Ada barang di baris yang tidak ditemukan di bisnis ini',
 } as const;
 
 // Goods Receipt tidak memposting jurnal dan tidak punya nilai uang. Write dibuka untuk admin + accountant.

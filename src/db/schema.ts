@@ -536,6 +536,7 @@ export const goodsReceipts = pgTable('goods_receipts', {
   id: uuid().defaultRandom().primaryKey(),
   businessId: uuid().notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   supplierId: uuid().notNull().references(() => contacts.id),
+  inventoryLocationId: uuid().notNull().references(() => inventoryLocations.id),
   purchaseOrderId: uuid().references(() => purchaseOrders.id, { onDelete: 'set null' }),
   purchaseInvoiceId: uuid().references(() => purchaseInvoices.id, { onDelete: 'set null' }),
   receiptDate: date().notNull(),
@@ -547,7 +548,31 @@ export const goodsReceipts = pgTable('goods_receipts', {
 export const goodsReceiptLines = pgTable('goods_receipt_lines', {
   id: uuid().defaultRandom().primaryKey(),
   goodsReceiptId: uuid().notNull().references(() => goodsReceipts.id, { onDelete: 'cascade' }),
+  inventoryItemId: uuid().references(() => inventoryItems.id),
   lineNo: integer().notNull().default(0), // urutan baris sesuai input
   description: text().notNull(),
   qty: numeric({ precision: 18, scale: 2 }).notNull(),
+});
+
+export const inventoryLocations = pgTable('inventory_locations', {
+  id: uuid().defaultRandom().primaryKey(),
+  businessId: uuid().notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  code: varchar({ length: 50 }),
+  name: varchar({ length: 225 }).notNull(),
+  isDefault: boolean().notNull().default(false), // true = lokasi bawaan bisnis (satu per bisnis)
+  createdAt: timestamp().notNull().defaultNow(),
+  updatedAt: timestamp().notNull().defaultNow(),
+});
+
+export const inventoryItems = pgTable('inventory_items', {
+  id: uuid().defaultRandom().primaryKey(),
+  businessId: uuid().notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  code: varchar({ length: 50 }),
+  name: varchar({ length: 225 }).notNull(),
+  unitName: varchar({ length: 50 }), // satuan, contoh: pcs, kg, box
+  description: text(),
+  salesUnitPrice: numeric({ precision: 18, scale: 2 }), // harga jual bawaan
+  purchaseUnitPrice: numeric({ precision: 18, scale: 2 }), // harga beli bawaan
+  createdAt: timestamp().notNull().defaultNow(),
+  updatedAt: timestamp().notNull().defaultNow(),
 });

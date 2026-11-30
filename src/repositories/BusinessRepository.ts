@@ -6,7 +6,8 @@ import { businesses, userBusinessRoles, users, contacts,
   purchaseInvoices,
   receipts,
   payments,
-  interAccountTransfers, } from '../db/schema.js';
+  interAccountTransfers,
+  inventoryLocations, } from '../db/schema.js';
 import { seedDefaultChartOfAccounts } from './ChartOfAccountRepository.js';
 
 // ---------------------------------------------------------------------------
@@ -37,6 +38,13 @@ export async function createBusinessWithAdmin(
     // starting point (tugas 1.4 poin 3) - dalam transaksi yang sama, supaya
     // tidak mungkin ada bisnis baru tanpa COA kalau salah satu langkah gagal.
     await seedDefaultChartOfAccounts(business.id, tx);
+        // Setiap bisnis baru punya satu lokasi persediaan bawaan, sama seperti
+    // Default Inventory Location di Manager.io.
+    await tx.insert(inventoryLocations).values({
+      businessId: business.id,
+      name: 'Default Inventory Location',
+      isDefault: true,
+    });
 
     return business;
   });
