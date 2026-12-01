@@ -1,0 +1,2 @@
+ALTER TABLE "purchase_invoice_lines" ADD COLUMN "inventory_item_id" uuid;--> statement-breakpoint
+ALTER TABLE "purchase_invoice_lines" ADD CONSTRAINT "purchase_invoice_lines_inventory_item_id_inventory_items_id_fk" FOREIGN KEY ("inventory_item_id") REFERENCES "public"."inventory_items"("id") ON DELETE no action ON UPDATE no action;

@@ -295,6 +295,13 @@
       "when": 1796012169746,
       "tag": "0041_cooing_tattoo",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796022945205,
+      "tag": "0042_freezing_butterfly",
+      "breakpoints": true
     }
   ]
 }

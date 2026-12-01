@@ -1,13 +1,20 @@
 import { z } from 'zod';
 import { IsoDateSchema } from './globals.js';
 
-export const PurchaseInvoiceLineSchema = z.object({
-  purchaseOrderLineId: z.string().uuid().optional(),
-  projectId: z.string().uuid().optional(),
-  accountId: z.string().uuid(),
-  qty: z.coerce.number().positive(),
-  unitPrice: z.coerce.number().min(0),
-});
+// Baris berbarang: akun otomatis Persediaan. Baris tanpa barang: akun Expense wajib dipilih.
+export const PurchaseInvoiceLineSchema = z
+  .object({
+    purchaseOrderLineId: z.string().uuid().optional(),
+    projectId: z.string().uuid().optional(),
+    inventoryItemId: z.string().uuid().optional(),
+    accountId: z.string().uuid().optional(),
+    qty: z.coerce.number().positive(),
+    unitPrice: z.coerce.number().min(0),
+  })
+  .refine((l) => !!l.inventoryItemId || !!l.accountId, {
+    message: 'Pilih barang atau akun untuk setiap baris',
+    path: ['accountId'],
+  });
 
 export const PurchaseInvoiceCreateSchema = z.object({
   purchaseOrderId: z.string().uuid().optional(),
@@ -24,6 +31,8 @@ export const PurchaseInvoiceUpdateSchema = PurchaseInvoiceCreateSchema.partial()
 export const PurchaseInvoiceLineResponseSchema = z.object({
   id: z.string().uuid(),
   purchaseOrderLineId: z.string().uuid().nullable(),
+  inventoryItemId: z.string().uuid().nullable(),
+  itemName: z.string().nullable(),
   accountId: z.string().uuid(),
   accountName: z.string(),
   projectId: z.string().uuid().nullable(),

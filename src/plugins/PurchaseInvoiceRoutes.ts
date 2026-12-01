@@ -77,6 +77,8 @@ export const purchaseInvoiceRoutesPlugin = async (fastify: FastifyInstance) => {
       const { result, error } = await createPurchaseInvoice(req.params.businessId, req.body);
       if (error === 'INVALID_SUPPLIER') return sendError(res, 400, 'BadRequest', 'Pemasok tidak valid atau bukan pemasok di bisnis ini');
       if (error === 'INVALID_ACCOUNT') return sendError(res, 400, 'BadRequest', 'Semua akun rincian harus bertipe Expense di bisnis ini');
+      if (error === 'INVALID_ITEM') return sendError(res, 400, 'BadRequest', 'Ada barang di baris yang tidak ditemukan di bisnis ini');
+      if (error === 'NO_INVENTORY_ACCOUNT') return sendError(res, 400, 'BadRequest', 'Akun Persediaan (kode 1400) tidak ditemukan di Chart of Accounts');
       if (error === 'INVALID_PURCHASE_ORDER') return sendError(res, 400, 'BadRequest', 'Purchase Order tidak ditemukan di bisnis ini');
       if (error === 'PO_SUPPLIER_MISMATCH') return sendError(res, 400, 'BadRequest', 'Pemasok faktur harus sama dengan pemasok pada Purchase Order');
       if (error === 'INVALID_PO_LINE') return sendError(res, 400, 'BadRequest', 'Baris rincian menunjuk baris Purchase Order yang tidak valid');
@@ -118,6 +120,8 @@ export const purchaseInvoiceRoutesPlugin = async (fastify: FastifyInstance) => {
       if (error === 'NOT_DRAFT') return sendError(res, 409, 'Conflict', 'Faktur yang sudah disetujui tidak bisa diedit');
       if (error === 'INVALID_SUPPLIER') return sendError(res, 400, 'BadRequest', 'Pemasok tidak valid atau bukan pemasok di bisnis ini');
       if (error === 'INVALID_ACCOUNT') return sendError(res, 400, 'BadRequest', 'Semua akun rincian harus bertipe Expense di bisnis ini');
+      if (error === 'INVALID_ITEM') return sendError(res, 400, 'BadRequest', 'Ada barang di baris yang tidak ditemukan di bisnis ini');
+      if (error === 'NO_INVENTORY_ACCOUNT') return sendError(res, 400, 'BadRequest', 'Akun Persediaan (kode 1400) tidak ditemukan di Chart of Accounts');
       if (error === 'INVALID_PURCHASE_ORDER') return sendError(res, 400, 'BadRequest', 'Purchase Order tidak ditemukan di bisnis ini');
       if (error === 'PO_SUPPLIER_MISMATCH') return sendError(res, 400, 'BadRequest', 'Pemasok faktur harus sama dengan pemasok pada Purchase Order');
       if (error === 'INVALID_PO_LINE') return sendError(res, 400, 'BadRequest', 'Baris rincian menunjuk baris Purchase Order yang tidak valid');

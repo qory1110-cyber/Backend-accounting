@@ -13,12 +13,20 @@ import {
   projects,
   debitNotes,
   debitNoteLines,
+  inventoryItems,
 } from '../db/schema.js';
 import { findLockedUntil } from '../libs/period-lock.js';
 
 export class BusinessError extends Error {}
 
-type LineInput = { purchaseOrderLineId?: string; projectId?: string; accountId: string; qty: number; unitPrice: number };
+type LineInput = {
+  purchaseOrderLineId?: string;
+  projectId?: string;
+  inventoryItemId?: string;
+  accountId?: string;
+  qty: number;
+  unitPrice: number;
+};
 
 async function findApControlAccount(businessId: string) {
   const [row] = await db
@@ -53,6 +61,53 @@ async function areValidExpenseAccounts(businessId: string, accountIds: string[])
       ),
     );
   return rows.length === unique.length;
+}
+
+// Kode akun Persediaan bawaan (Asset), seperti kode 2000 untuk Utang Usaha.
+const INVENTORY_ACCOUNT_CODE = '1400';
+
+type ResolvedLine = Omit<LineInput, 'accountId'> & { accountId: string };
+
+// Baris berbarang memakai akun Persediaan secara otomatis. Baris tanpa barang
+// memakai akun Expense pilihan pengguna.
+async function resolveLines(businessId: string, lines: LineInput[]) {
+  const itemIds = [...new Set(lines.map((l) => l.inventoryItemId).filter((v): v is string => !!v))];
+
+  let inventoryAccountId: string | null = null;
+  if (itemIds.length > 0) {
+    const items = await db
+      .select({ id: inventoryItems.id })
+      .from(inventoryItems)
+      .where(and(eq(inventoryItems.businessId, businessId), inArray(inventoryItems.id, itemIds)));
+    if (items.length !== itemIds.length) return { lines: null, error: 'INVALID_ITEM' as const };
+
+    const [account] = await db
+      .select({ id: chartOfAccounts.id })
+      .from(chartOfAccounts)
+      .where(
+        and(
+          eq(chartOfAccounts.businessId, businessId),
+          eq(chartOfAccounts.code, INVENTORY_ACCOUNT_CODE),
+          eq(chartOfAccounts.category, 'Asset'),
+        ),
+      )
+      .limit(1);
+    if (!account) return { lines: null, error: 'NO_INVENTORY_ACCOUNT' as const };
+    inventoryAccountId = account.id;
+  }
+
+  const plainLines = lines.filter((l) => !l.inventoryItemId);
+  if (plainLines.some((l) => !l.accountId)) return { lines: null, error: 'INVALID_ACCOUNT' as const };
+  const expenseIds = plainLines.map((l) => l.accountId!);
+  if (expenseIds.length > 0 && !(await areValidExpenseAccounts(businessId, expenseIds))) {
+    return { lines: null, error: 'INVALID_ACCOUNT' as const };
+  }
+
+  const resolved: ResolvedLine[] = lines.map((l) => ({
+    ...l,
+    accountId: l.inventoryItemId ? inventoryAccountId! : l.accountId!,
+  }));
+  return { lines: resolved, error: null };
 }
 
 // Proyek baris: harus milik bisnis ini dan berstatus Active.
@@ -107,6 +162,8 @@ async function attachComputedFields(invoice: typeof purchaseInvoices.$inferSelec
     .select({
       id: purchaseInvoiceLines.id,
       purchaseOrderLineId: purchaseInvoiceLines.purchaseOrderLineId,
+      inventoryItemId: purchaseInvoiceLines.inventoryItemId,
+      itemName: inventoryItems.name,
       accountId: purchaseInvoiceLines.accountId,
       accountName: chartOfAccounts.name,
       qty: purchaseInvoiceLines.qty,
@@ -117,6 +174,7 @@ async function attachComputedFields(invoice: typeof purchaseInvoices.$inferSelec
     .from(purchaseInvoiceLines)
     .innerJoin(chartOfAccounts, eq(purchaseInvoiceLines.accountId, chartOfAccounts.id))
     .leftJoin(projects, eq(purchaseInvoiceLines.projectId, projects.id))
+    .leftJoin(inventoryItems, eq(purchaseInvoiceLines.inventoryItemId, inventoryItems.id))
     .where(eq(purchaseInvoiceLines.purchaseInvoiceId, invoice.id))
     .orderBy(purchaseInvoiceLines.lineNo);
 
@@ -201,7 +259,7 @@ export async function getPurchaseInvoiceById(businessId: string, purchaseInvoice
 
 export async function createPurchaseInvoice(
   businessId: string,
-    data: {
+  data: {
     purchaseOrderId?: string;
     supplierId: string;
     issueDate: string;
@@ -216,9 +274,10 @@ export async function createPurchaseInvoice(
   if (!(await isValidSupplier(businessId, header.supplierId))) {
     return { result: null, error: 'INVALID_SUPPLIER' as const };
   }
-    if (!(await areValidExpenseAccounts(businessId, lines.map((l) => l.accountId)))) {
-    return { result: null, error: 'INVALID_ACCOUNT' as const };
-  }
+
+  const resolved = await resolveLines(businessId, lines);
+  if (resolved.error) return { result: null, error: resolved.error };
+
   const poError = await validatePurchaseOrderLink(
     businessId,
     header.supplierId,
@@ -236,11 +295,13 @@ export async function createPurchaseInvoice(
       .values({ businessId, ...header } as typeof purchaseInvoices.$inferInsert)
       .returning();
 
-        await tx.insert(purchaseInvoiceLines).values(
-      lines.map((l, index) => ({
+    await tx.insert(purchaseInvoiceLines).values(
+      resolved.lines.map((l, index) => ({
         lineNo: index + 1,
         purchaseInvoiceId: invoice.id,
-        purchaseOrderLineId: l.purchaseOrderLineId ?? null, projectId: l.projectId ?? null,
+        purchaseOrderLineId: l.purchaseOrderLineId ?? null,
+        projectId: l.projectId ?? null,
+        inventoryItemId: l.inventoryItemId ?? null,
         accountId: l.accountId,
         qty: l.qty.toString(),
         unitPrice: l.unitPrice.toString(),
@@ -255,7 +316,7 @@ export async function createPurchaseInvoice(
 export async function updatePurchaseInvoice(
   businessId: string,
   purchaseInvoiceId: string,
-    data: Partial<{
+  data: Partial<{
     purchaseOrderId: string;
     supplierId: string;
     issueDate: string;
@@ -266,7 +327,7 @@ export async function updatePurchaseInvoice(
   }>,
 ) {
   const [existing] = await db
-        .select({
+    .select({
       status: purchaseInvoices.status,
       supplierId: purchaseInvoices.supplierId,
       purchaseOrderId: purchaseInvoices.purchaseOrderId,
@@ -280,7 +341,7 @@ export async function updatePurchaseInvoice(
 
   const { lines, ...header } = data;
 
-    if (lines) {
+  if (lines) {
     const projectError = await validateProjects(businessId, lines.map((l) => l.projectId));
     if (projectError) return { result: null, error: projectError };
   }
@@ -288,8 +349,12 @@ export async function updatePurchaseInvoice(
   if (header.supplierId && !(await isValidSupplier(businessId, header.supplierId))) {
     return { result: null, error: 'INVALID_SUPPLIER' as const };
   }
-    if (lines && !(await areValidExpenseAccounts(businessId, lines.map((l) => l.accountId)))) {
-    return { result: null, error: 'INVALID_ACCOUNT' as const };
+
+  let resolvedLines: ResolvedLine[] | null = null;
+  if (lines) {
+    const resolved = await resolveLines(businessId, lines);
+    if (resolved.error) return { result: null, error: resolved.error };
+    resolvedLines = resolved.lines;
   }
 
   // Cek ulang tautan PO kalau pemasok, PO, atau baris berubah. Kalau baris tidak
@@ -316,13 +381,15 @@ export async function updatePurchaseInvoice(
     if (Object.keys(header).length > 0) {
       await tx.update(purchaseInvoices).set(header).where(eq(purchaseInvoices.id, purchaseInvoiceId));
     }
-    if (lines) {
+    if (resolvedLines) {
       await tx.delete(purchaseInvoiceLines).where(eq(purchaseInvoiceLines.purchaseInvoiceId, purchaseInvoiceId));
       await tx.insert(purchaseInvoiceLines).values(
-        lines.map((l, index) => ({
+        resolvedLines.map((l, index) => ({
           lineNo: index + 1,
           purchaseInvoiceId,
-          purchaseOrderLineId: l.purchaseOrderLineId ?? null, projectId: l.projectId ?? null,
+          purchaseOrderLineId: l.purchaseOrderLineId ?? null,
+          projectId: l.projectId ?? null,
+          inventoryItemId: l.inventoryItemId ?? null,
           accountId: l.accountId,
           qty: l.qty.toString(),
           unitPrice: l.unitPrice.toString(),
@@ -373,21 +440,27 @@ export async function approvePurchaseInvoice(businessId: string, purchaseInvoice
       })
       .returning();
 
-    const grouped = new Map<string, { accountId: string; projectId: string | null; amount: number }>();
+        // Baris berbarang dipisah per barang supaya jurnal Persediaan mencatat nama barangnya.
+    const grouped = new Map<
+      string,
+      { accountId: string; projectId: string | null; itemName: string | null; amount: number }
+    >();
     for (const line of invoice.lines) {
-      const key = `${line.accountId}|${line.projectId ?? ''}`;
+      const key = `${line.accountId}|${line.projectId ?? ''}|${line.inventoryItemId ?? ''}`;
       const current = grouped.get(key);
       grouped.set(key, {
         accountId: line.accountId,
         projectId: line.projectId ?? null,
+        itemName: line.itemName ?? null,
         amount: (current?.amount ?? 0) + line.subtotal,
       });
     }
-    for (const { accountId, projectId, amount } of grouped.values()) {
+    for (const { accountId, projectId, itemName, amount } of grouped.values()) {
       await tx.insert(journalEntryLines).values({
         journalEntryId: journalEntry.id,
         accountId,
         projectId,
+        description: itemName,
         debit: amount.toString(),
         credit: '0.00',
       });
@@ -459,6 +532,7 @@ export async function voidPurchaseInvoice(businessId: string, purchaseInvoiceId:
         accountId: line.accountId,
         contactId: line.contactId,
         projectId: line.projectId,
+        description: line.description,
         debit: line.credit, // dibalik
         credit: line.debit,
       });

@@ -249,6 +249,7 @@ export const purchaseInvoiceLines = pgTable('purchase_invoice_lines', {
   id: uuid().defaultRandom().primaryKey(),
   purchaseInvoiceId: uuid().notNull().references(() => purchaseInvoices.id, { onDelete: 'cascade' }),
   accountId: uuid().notNull().references(() => chartOfAccounts.id), // akun Expense
+  inventoryItemId: uuid().references(() => inventoryItems.id),
   purchaseOrderLineId: uuid().references(() => purchaseOrderLines.id), // diisi bila baris berasal dari baris PO
   projectId: uuid().references(() => projects.id), // tag proyek (opsional)
   lineNo: integer().notNull().default(0), // urutan baris dalam faktur
