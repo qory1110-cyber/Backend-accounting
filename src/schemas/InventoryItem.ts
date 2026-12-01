@@ -36,6 +36,8 @@ export const InventoryItemResponseSchema = z.object({
   salesUnitPrice: z.number().nullable(),
   purchaseUnitPrice: z.number().nullable(),
   updatedAt: z.string(),
+  qtyOnHand: z.number(), // total stok di semua lokasi
+  averageCost: z.number(), // harga rata-rata tertimbang dari Faktur Pembelian approved
 });
 
 export const InventoryItemParamsSchema = z.object({

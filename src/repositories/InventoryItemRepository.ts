@@ -1,6 +1,7 @@
 import { and, eq, ilike, ne, or, sql } from 'drizzle-orm';
 import db from '../db/index.js';
 import { inventoryItems } from '../db/schema.js';
+import { getAverageCosts, getTotalStockQty } from '../libs/inventory-stock.js';
 
 type ItemRow = typeof inventoryItems.$inferSelect;
 
@@ -8,7 +9,7 @@ type Result<T> =
   | { result: T; error: null }
   | { result: null; error: 'NOT_FOUND' | 'DUPLICATE_CODE' };
 
-function toResponseShape(row: ItemRow) {
+function toResponseShape(row: ItemRow, qtyOnHand = 0, averageCost = 0) {
   return {
     id: row.id,
     businessId: row.businessId,
@@ -18,8 +19,17 @@ function toResponseShape(row: ItemRow) {
     description: row.description,
     salesUnitPrice: row.salesUnitPrice === null ? null : Number(row.salesUnitPrice),
     purchaseUnitPrice: row.purchaseUnitPrice === null ? null : Number(row.purchaseUnitPrice),
+    qtyOnHand,
+    averageCost,
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+// Menempelkan stok total dan harga rata-rata ke daftar barang.
+async function attachStock(businessId: string, rows: ItemRow[]) {
+  const ids = rows.map((r) => r.id);
+  const [qtys, costs] = await Promise.all([getTotalStockQty(businessId, ids), getAverageCosts(businessId, ids)]);
+  return rows.map((r) => toResponseShape(r, qtys.get(r.id) ?? 0, costs.get(r.id) ?? 0));
 }
 
 // numeric di Drizzle bertipe string, jadi angka diubah ke string 2 desimal.
@@ -65,7 +75,7 @@ export async function listInventoryItems(
     .limit(pageSize)
     .offset((page - 1) * pageSize);
 
-  return { data: rows.map(toResponseShape), total: Number(count) };
+  return { data: await attachStock(businessId, rows), total: Number(count) };
 }
 
 export async function getInventoryItemById(businessId: string, itemId: string) {
@@ -74,7 +84,9 @@ export async function getInventoryItemById(businessId: string, itemId: string) {
     .from(inventoryItems)
     .where(and(eq(inventoryItems.id, itemId), eq(inventoryItems.businessId, businessId)))
     .limit(1);
-  return row ? toResponseShape(row) : null;
+  if (!row) return null;
+  const [shaped] = await attachStock(businessId, [row]);
+  return shaped;
 }
 
 export async function createInventoryItem(
@@ -105,7 +117,8 @@ export async function createInventoryItem(
     })
     .returning();
 
-  return { result: toResponseShape(row), error: null };
+  // Barang baru belum punya transaksi: stok dan harga rata-rata 0.
+  return { result: toResponseShape(row, 0, 0), error: null };
 }
 
 export async function updateInventoryItem(
@@ -141,7 +154,8 @@ export async function updateInventoryItem(
     .where(and(eq(inventoryItems.id, itemId), eq(inventoryItems.businessId, businessId)))
     .returning();
 
-  return { result: toResponseShape(row), error: null };
+  const [shaped] = await attachStock(businessId, [row]);
+  return { result: shaped, error: null };
 }
 
 // Barang yang sudah dipakai transaksi akan ditolak database (foreign key)

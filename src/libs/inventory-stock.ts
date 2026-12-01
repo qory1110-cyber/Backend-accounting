@@ -87,3 +87,40 @@ export async function getAverageCosts(businessId: string, itemIds: string[]) {
   }
   return costs;
 }
+
+// Total stok per barang di SEMUA lokasi (dipakai daftar Inventory Items).
+export async function getTotalStockQty(businessId: string, itemIds: string[]) {
+  const stock = new Map<string, number>(itemIds.map((id) => [id, 0]));
+  if (itemIds.length === 0) return stock;
+
+  const received = await db
+    .select({
+      itemId: goodsReceiptLines.inventoryItemId,
+      total: sql<string>`COALESCE(SUM(${goodsReceiptLines.qty}), 0)`,
+    })
+    .from(goodsReceiptLines)
+    .innerJoin(goodsReceipts, eq(goodsReceiptLines.goodsReceiptId, goodsReceipts.id))
+    .where(and(eq(goodsReceipts.businessId, businessId), inArray(goodsReceiptLines.inventoryItemId, itemIds)))
+    .groupBy(goodsReceiptLines.inventoryItemId);
+  for (const r of received) {
+    if (r.itemId) stock.set(r.itemId, (stock.get(r.itemId) ?? 0) + Number(r.total));
+  }
+
+  const writtenOff = await db
+    .select({
+      itemId: inventoryWriteOffLines.inventoryItemId,
+      total: sql<string>`COALESCE(SUM(${inventoryWriteOffLines.qty}), 0)`,
+    })
+    .from(inventoryWriteOffLines)
+    .innerJoin(inventoryWriteOffs, eq(inventoryWriteOffLines.inventoryWriteOffId, inventoryWriteOffs.id))
+    .where(
+      and(eq(inventoryWriteOffs.businessId, businessId), inArray(inventoryWriteOffLines.inventoryItemId, itemIds)),
+    )
+    .groupBy(inventoryWriteOffLines.inventoryItemId);
+  for (const r of writtenOff) {
+    stock.set(r.itemId, (stock.get(r.itemId) ?? 0) - Number(r.total));
+  }
+
+  for (const [id, qty] of stock) stock.set(id, round2(qty));
+  return stock;
+}

@@ -21,7 +21,7 @@ import { periodLockedMessage } from '../libs/period-lock.js';
 
 // Write-off memposting jurnal saat dibuat dan tidak bisa diedit (koreksi: hapus lalu buat ulang).
 // Write dibuka untuk admin + accountant.
-export const inventoryWriteOffRoutesPlugin = async (fastify: FastifyInstance) => {
+export const inventoryWriteOffRoutesPlugin = async (fastify: FastifyInstance): Promise<void> => {
   const app = fastify.withTypeProvider<ZodTypeProvider>();
   const writeGuards = [
     fastify.requireAuth,
