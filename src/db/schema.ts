@@ -577,3 +577,25 @@ export const inventoryItems = pgTable('inventory_items', {
   createdAt: timestamp().notNull().defaultNow(),
   updatedAt: timestamp().notNull().defaultNow(),
 });
+
+export const inventoryWriteOffs = pgTable('inventory_write_offs', {
+  id: uuid().defaultRandom().primaryKey(),
+  businessId: uuid().notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  inventoryLocationId: uuid().notNull().references(() => inventoryLocations.id),
+  allocationAccountId: uuid().notNull().references(() => chartOfAccounts.id), // akun Expense yang didebit
+  writeOffDate: date().notNull(),
+  reference: varchar({ length: 100 }),
+  description: text(),
+  journalEntryId: uuid().notNull().references(() => journalEntries.id), // jurnal diposting saat write-off dibuat
+  createdAt: timestamp().notNull().defaultNow(),
+  updatedAt: timestamp().notNull().defaultNow(),
+});
+
+export const inventoryWriteOffLines = pgTable('inventory_write_off_lines', {
+  id: uuid().defaultRandom().primaryKey(),
+  inventoryWriteOffId: uuid().notNull().references(() => inventoryWriteOffs.id, { onDelete: 'cascade' }),
+  inventoryItemId: uuid().notNull().references(() => inventoryItems.id),
+  lineNo: integer().notNull().default(0), // urutan baris sesuai input
+  qty: numeric({ precision: 18, scale: 2 }).notNull(),
+  unitCost: numeric({ precision: 18, scale: 2 }).notNull(), // harga rata-rata saat disimpan
+});
