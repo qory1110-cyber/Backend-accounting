@@ -46,6 +46,7 @@ import { projectRoutesPlugin } from './plugins/ProjectRoutes.js';
 import { inventoryLocationRoutesPlugin } from './plugins/InventoryLocationRoutes.js';
 import { inventoryItemRoutesPlugin } from './plugins/InventoryItemRoutes.js';
 import { inventoryWriteOffRoutesPlugin } from './plugins/InventoryWriteOffRoutes.js';
+import { inventoryTransferRoutesPlugin } from './plugins/InventoryTransferRoutes.js';
 
 
 async function main() {
@@ -154,6 +155,7 @@ async function main() {
       instance.register(inventoryLocationRoutesPlugin, { prefix: '/businesses' });
       instance.register(inventoryItemRoutesPlugin, { prefix: '/businesses' });
       instance.register(inventoryWriteOffRoutesPlugin, { prefix: '/businesses' });
+      instance.register(inventoryTransferRoutesPlugin, { prefix: '/businesses' });
     },
     { prefix: '/api/v1' },
   );

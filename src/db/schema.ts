@@ -599,3 +599,23 @@ export const inventoryWriteOffLines = pgTable('inventory_write_off_lines', {
   qty: numeric({ precision: 18, scale: 2 }).notNull(),
   unitCost: numeric({ precision: 18, scale: 2 }).notNull(), // harga rata-rata saat disimpan
 });
+
+export const inventoryTransfers = pgTable('inventory_transfers', {
+  id: uuid().defaultRandom().primaryKey(),
+  businessId: uuid().notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  fromLocationId: uuid().notNull().references(() => inventoryLocations.id), // lokasi asal stok
+  toLocationId: uuid().notNull().references(() => inventoryLocations.id), // lokasi tujuan stok
+  transferDate: date().notNull(),
+  reference: varchar({ length: 100 }),
+  description: text(),
+  createdAt: timestamp().notNull().defaultNow(),
+  updatedAt: timestamp().notNull().defaultNow(),
+});
+
+export const inventoryTransferLines = pgTable('inventory_transfer_lines', {
+  id: uuid().defaultRandom().primaryKey(),
+  inventoryTransferId: uuid().notNull().references(() => inventoryTransfers.id, { onDelete: 'cascade' }),
+  inventoryItemId: uuid().notNull().references(() => inventoryItems.id),
+  lineNo: integer().notNull().default(0), // urutan baris sesuai input
+  qty: numeric({ precision: 18, scale: 2 }).notNull(),
+});

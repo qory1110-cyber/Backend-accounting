@@ -1,8 +1,10 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import db from '../db/index.js';
 import {
   goodsReceipts,
   goodsReceiptLines,
+  inventoryTransfers,
+  inventoryTransferLines,
   inventoryWriteOffs,
   inventoryWriteOffLines,
   purchaseInvoices,
@@ -13,7 +15,14 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // Stok per barang di satu lokasi = total Goods Receipt dikurangi total Write-off di lokasi itu.
 // (Transfer ditambahkan di tahap berikutnya.)
-export async function getStockQty(businessId: string, locationId: string, itemIds: string[]) {
+// Stok per barang di satu lokasi = Goods Receipt + Transfer masuk - Write-off - Transfer keluar.
+// excludeTransferId: abaikan satu transfer (dipakai saat mengecek perubahan atau hapus transfer itu sendiri).
+export async function getStockQty(
+  businessId: string,
+  locationId: string,
+  itemIds: string[],
+  excludeTransferId?: string,
+) {
   const stock = new Map<string, number>(itemIds.map((id) => [id, 0]));
   if (itemIds.length === 0) return stock;
 
@@ -52,6 +61,48 @@ export async function getStockQty(businessId: string, locationId: string, itemId
     )
     .groupBy(inventoryWriteOffLines.inventoryItemId);
   for (const r of writtenOff) {
+    stock.set(r.itemId, (stock.get(r.itemId) ?? 0) - Number(r.total));
+  }
+
+  const notExcluded = excludeTransferId ? ne(inventoryTransfers.id, excludeTransferId) : undefined;
+
+  const transferredIn = await db
+    .select({
+      itemId: inventoryTransferLines.inventoryItemId,
+      total: sql<string>`COALESCE(SUM(${inventoryTransferLines.qty}), 0)`,
+    })
+    .from(inventoryTransferLines)
+    .innerJoin(inventoryTransfers, eq(inventoryTransferLines.inventoryTransferId, inventoryTransfers.id))
+    .where(
+      and(
+        eq(inventoryTransfers.businessId, businessId),
+        eq(inventoryTransfers.toLocationId, locationId),
+        inArray(inventoryTransferLines.inventoryItemId, itemIds),
+        notExcluded,
+      ),
+    )
+    .groupBy(inventoryTransferLines.inventoryItemId);
+  for (const r of transferredIn) {
+    stock.set(r.itemId, (stock.get(r.itemId) ?? 0) + Number(r.total));
+  }
+
+  const transferredOut = await db
+    .select({
+      itemId: inventoryTransferLines.inventoryItemId,
+      total: sql<string>`COALESCE(SUM(${inventoryTransferLines.qty}), 0)`,
+    })
+    .from(inventoryTransferLines)
+    .innerJoin(inventoryTransfers, eq(inventoryTransferLines.inventoryTransferId, inventoryTransfers.id))
+    .where(
+      and(
+        eq(inventoryTransfers.businessId, businessId),
+        eq(inventoryTransfers.fromLocationId, locationId),
+        inArray(inventoryTransferLines.inventoryItemId, itemIds),
+        notExcluded,
+      ),
+    )
+    .groupBy(inventoryTransferLines.inventoryItemId);
+  for (const r of transferredOut) {
     stock.set(r.itemId, (stock.get(r.itemId) ?? 0) - Number(r.total));
   }
 
@@ -119,7 +170,7 @@ export async function getTotalStockQty(businessId: string, itemIds: string[]) {
     .groupBy(inventoryWriteOffLines.inventoryItemId);
   for (const r of writtenOff) {
     stock.set(r.itemId, (stock.get(r.itemId) ?? 0) - Number(r.total));
-  }
+  } 
 
   for (const [id, qty] of stock) stock.set(id, round2(qty));
   return stock;
